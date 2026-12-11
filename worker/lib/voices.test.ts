@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, mkdir, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { clipHash, planLines, voiceJob, VoicesInterruptedError, type AudioManifest } from "./voices.ts";
+import { clipHash, isSpeakable, planLines, voiceJob, VoicesInterruptedError, type AudioManifest } from "./voices.ts";
 import { runFfmpeg } from "./ffmpeg.ts";
 import { assignPiperVoices } from "../tts/piper.ts";
 import { suggestVoices, VOICES } from "../../src/shared/voices.ts";
@@ -164,6 +164,32 @@ test("delivery cues and inline pauses shape the clip", () =>
     assert.ok(paused > plain * 2 + 1.9 && paused < plain * 2 + 2.3, `paused ${paused}`);
     assert.deepEqual(p.calls, ["Plain.", "Slow.", "One", "two."]);
   }));
+
+test("text with nothing to say becomes a short silence instead of failing the story", () =>
+  withJob("# T\n[scene: a]\nNARRATOR: One.\nCLERK: ...\nNARRATOR: Wait [pause 1s] — [pause 1s] go.", async (dir) => {
+    const p = new FakeProvider("fake");
+    const result = await voiceJob({ jobDir: dir, providers: [p] });
+    assert.equal(result.provider, "fake");
+    assert.deepEqual(p.calls, ["One.", "Wait", "go."], "only speakable text reaches the engine");
+    const m = JSON.parse(await readFile(path.join(dir, "audio", "manifest.json"), "utf8")) as AudioManifest;
+    const dots = m.clips["s01-l02"].durationSec;
+    assert.ok(dots > 0.3 && dots < 0.6, `"..." is ${dots}s of silence`);
+  }));
+
+test("an engine failure names the line it was voicing", () =>
+  withJob(SCRIPT, async (dir) => {
+    await assert.rejects(voiceJob({ jobDir: dir, providers: [new FakeProvider("edge", 0)] }), (err: Error) => {
+      assert.match(err.message, /s01-l01 \("One\."\): edge is down/);
+      return true;
+    });
+  }));
+
+test("isSpeakable needs a letter or digit in any language", () => {
+  assert.ok(isSpeakable("Hi"));
+  assert.ok(isSpeakable("42"));
+  assert.ok(isSpeakable("Été"));
+  for (const t of ["...", "—", "  ", "?!", "\u{1F680}", ""]) assert.equal(isSpeakable(t), false, JSON.stringify(t));
+});
 
 test("plain lines keep the same clip hash as before cues existed", () => {
   assert.equal(clipHash("edge", "v", "Hi."), clipHash("edge", "v", "Hi.", { parts: ["Hi."], cues: [] }));

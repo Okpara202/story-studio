@@ -25,5 +25,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except the login page, Next.js assets, the icon and the static voice samples.
-  matcher: ["/((?!login|_next/static|_next/image|favicon.ico|voices/).*)"],
+  // TEMPORARY: reveal-env is also excluded; remove it together with src/app/reveal-env.
+  matcher: ["/((?!login|reveal-env|_next/static|_next/image|favicon.ico|voices/).*)"],
 };

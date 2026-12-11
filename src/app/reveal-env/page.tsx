@@ -2,7 +2,10 @@
 // Skips the app login (see src/proxy.ts). Delete this file, the proxy exclusion
 // and the deployment that served it as soon as the values are copied.
 
-export const dynamic = "force-dynamic";
+import { connection } from "next/server";
+
+export const instant = false;
+
 export const metadata = { robots: { index: false, follow: false } };
 
 const KEYS = [
@@ -18,7 +21,8 @@ const KEYS = [
   "AI_HORDE_API_KEY",
 ];
 
-export default function RevealEnvPage() {
+export default async function RevealEnvPage() {
+  await connection();
   const text = KEYS.map((k) => `${k}=${process.env[k] ?? ""}`).join("\n");
   return (
     <main style={{ padding: 24, fontFamily: "monospace" }}>

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseExplainer } from "./parse.ts";
-import { explainerClips } from "./snippets.ts";
+import { explainerClips, splitAfterHook } from "./snippets.ts";
 import { EXPLAINER_EXAMPLE } from "./examples.ts";
 import type { ExplainerScene } from "./types.ts";
 
@@ -47,4 +47,22 @@ test("the example script makes one snippet from its clip=true scene", () => {
   const { clips } = explainerClips(p.scenes, (s) => s.estimateSec, 5);
   assert.equal(clips.length, 1);
   assert.ok(clips[0].sec >= 15 && clips[0].sec <= 30, `${clips[0].sec}`);
+});
+
+test("snippet hook: the scene clip is cut after its first sentence, so it isn't voiced twice", () => {
+  const w = (text: string, start: number, end: number) => ({ text, start, end });
+  const words = [w("Only", 0.1, 0.3), w("*you*", 0.3, 0.5), w("can.", 0.5, 0.8), w("Not", 1.2, 1.4), w("even", 1.4, 1.7), w("us.", 1.7, 2.0)];
+  const split = splitAfterHook(words, "Only you can.");
+  assert.ok(split);
+  // The 0.4 s pause between sentences is dropped; small margins stay around the words.
+  assert.equal(+split.headEnd.toFixed(2), 0.95);
+  assert.equal(+split.restStart.toFixed(2), 1.14);
+  assert.deepEqual(split.head.map((x) => x.text), ["Only", "*you*", "can."]);
+  assert.deepEqual(split.rest.map((x) => [x.text, +x.start.toFixed(2)]), [["Not", 0.06], ["even", 0.26], ["us.", 0.56]]);
+
+  const tight = splitAfterHook([w("Go.", 0, 0.5), w("Now.", 0.6, 1)], "Go.");
+  assert.equal(tight?.headEnd, tight?.restStart, "a short pause is cut in the middle, never overlapping");
+
+  assert.equal(splitAfterHook(words.slice(0, 3), "Only you can."), null, "one sentence: nothing left for the scene");
+  assert.equal(splitAfterHook(words, "Only you could."), null, "words don't line up");
 });

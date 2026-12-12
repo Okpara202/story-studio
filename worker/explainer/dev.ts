@@ -19,7 +19,7 @@ import { LocalStore } from "../../src/server/storage/local.ts";
 import { defaultProviders } from "../tts/index.ts";
 import { narrate, writeTimings, type Timings } from "./narrate.ts";
 import { renderExplainer, squareFrom } from "./render.ts";
-import { clipCut, fullCut, narrationLines } from "./cloud.ts";
+import { clipCut, fullCut, narrationLines, prepareClipAudio } from "./cloud.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -95,9 +95,23 @@ if (brand.snippets) {
   const sec = (s: (typeof parsed.scenes)[number]) => r.sceneTimes.find((t) => t.index === s.index)?.sec ?? s.estimateSec;
   const { clips, warnings } = explainerClips(parsed.scenes, sec, 5);
   for (const w of warnings) console.log(`  warning: ${w}`);
+  const prepared = await prepareClipAudio(parsed, timings, path.join(jobDir, "audio"));
+  if (prepared.toVoice.length) {
+    const extra = await narrate({
+      lines: prepared.toVoice,
+      voice: brand.voice,
+      pronunciations: brand.pronunciations,
+      providers: defaultProviders(),
+      cache: new LocalStore(".local/voice-cache"),
+      dir: path.join(jobDir, "audio"),
+    });
+    for (const [k, c] of Object.entries(extra.clips)) timings[k] = { durationSec: c.durationSec, words: c.words, estimated: c.estimated };
+  }
   for (const c of clips) {
     const out = outputName("9x16", c);
-    const s = await renderExplainer({ jobDir, segments: clipCut(parsed, c.from, c.to, c.hook), pillar: parsed.pillar, brand, timings, outRel: out, music });
+    const a = prepared.audio.get(c.from);
+    console.log(`Snippet scenes ${c.from}-${c.to}: hook ${a?.first ? "cut from the scene's narration" : "voiced on its own"}`);
+    const s = await renderExplainer({ jobDir, segments: clipCut(parsed, c.from, c.to, c.hook, a), pillar: parsed.pillar, brand, timings, outRel: out, music });
     console.log(`Snippet scenes ${c.from}-${c.to}: ${s.durationSec.toFixed(1)} s, ${(s.bytes / 1e6).toFixed(1)} MB in ${s.renderSec.toFixed(1)} s -> ${s.outputPath}`);
   }
 }

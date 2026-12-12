@@ -4,7 +4,8 @@ import sharp from "sharp";
 import { keys } from "../../src/server/jobs.ts";
 import { parseExplainer, HOOK_CARD_MIN_SEC } from "../../src/shared/explainer/parse.ts";
 import { mergeBrand, type Brand } from "../../src/shared/explainer/brand.ts";
-import { explainerClips } from "../../src/shared/explainer/snippets.ts";
+import { explainerClips, splitAfterHook } from "../../src/shared/explainer/snippets.ts";
+import { runFfmpeg } from "../lib/ffmpeg.ts";
 import { HOOK_LEAD_SEC, HOOK_TAIL_SEC } from "../../src/shared/explainer/timeline.ts";
 import type { ExplainerScene, ParsedExplainer } from "../../src/shared/explainer/types.ts";
 import { outputName, SNIPPETS_DIR, type JobFile, type Snippet } from "../../src/shared/job.ts";
@@ -27,18 +28,79 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 export const HOOK_KEY = "hook";
 export const sceneKey = (n: number) => `scene-${pad2(n)}`;
 export const clipHookKey = (n: number) => `clip-${pad2(n)}-hook`;
+export const clipHeadKey = (n: number) => `clip-${pad2(n)}-head`;
+export const clipRestKey = (n: number) => `clip-${pad2(n)}-rest`;
 
 const spoken = (s: string) => s.replace(/\*/g, "").trim() !== "";
 
-/** Every clip this explainer needs voiced: hook, scenes (the outro's fixed line included) and snippet hooks. */
+/** The scenes that start a snippet. Which scenes are marked doesn't depend on lengths. */
+const clipStarts = (parsed: ParsedExplainer) =>
+  explainerClips(parsed.scenes, (s) => s.estimateSec, 5).clips.map((c) => ({ ...c, scene: parsed.scenes.find((s) => s.index === c.from)! }));
+
+/**
+ * Every clip this explainer needs voiced: hook, scenes (the outro's fixed line included) and
+ * snippet hooks written as clipHook. A snippet without one opens on its scene's first sentence,
+ * cut from the scene's own clip (see prepareClipAudio), so it costs no extra voice.
+ */
 export function narrationLines(parsed: ParsedExplainer, brand: Brand): NarrationLine[] {
   const lines: NarrationLine[] = [];
   if (parsed.hook && brand.readHook) lines.push({ key: HOOK_KEY, written: parsed.hook });
   for (const s of parsed.scenes) if (spoken(s.narration)) lines.push({ key: sceneKey(s.index), written: s.narration });
   if (brand.snippets) {
-    for (const c of explainerClips(parsed.scenes, (s) => s.estimateSec, 5).clips) lines.push({ key: clipHookKey(c.from), written: c.hook });
+    for (const c of clipStarts(parsed)) if (c.scene.clipHook) lines.push({ key: clipHookKey(c.from), written: c.hook });
   }
   return lines;
+}
+
+/** Audio keys for a snippet's hook card and its first scene (null: the scene's own clip). */
+export interface ClipAudio {
+  hook: string;
+  first: string | null;
+}
+
+async function cutClip(src: string, dest: string, range: { from?: number; to?: number }): Promise<void> {
+  await runFfmpeg([
+    "-y", "-i", src,
+    ...(range.from !== undefined ? ["-ss", range.from.toFixed(3)] : []),
+    ...(range.to !== undefined ? ["-to", range.to.toFixed(3)] : []),
+    "-c:a", "libmp3lame", "-b:a", "64k", "-ac", "1", "-ar", "24000", dest,
+  ]);
+}
+
+/**
+ * Hook audio for each snippet. With a clipHook it is that line, voiced. Without one the hook is
+ * the scene's first sentence: the scene clip is cut after it, the hook card plays the first part
+ * and the scene the rest, so the sentence is heard once. When the clip can't be cut (one sentence,
+ * or estimated timings) the hook is returned in `toVoice` and voiced on its own as before.
+ * Adds the cut clips to `timings`.
+ */
+export async function prepareClipAudio(
+  parsed: ParsedExplainer,
+  timings: Timings,
+  audioDir: string,
+): Promise<{ audio: Map<number, ClipAudio>; toVoice: NarrationLine[] }> {
+  const audio = new Map<number, ClipAudio>();
+  const toVoice: NarrationLine[] = [];
+  for (const c of clipStarts(parsed)) {
+    if (c.scene.clipHook) {
+      audio.set(c.from, { hook: clipHookKey(c.from), first: null });
+      continue;
+    }
+    const t = timings[sceneKey(c.from)];
+    const split = t && !t.estimated ? splitAfterHook(t.words, c.hook) : null;
+    if (!split || split.restStart >= t.durationSec) {
+      toVoice.push({ key: clipHookKey(c.from), written: c.hook });
+      audio.set(c.from, { hook: clipHookKey(c.from), first: null });
+      continue;
+    }
+    const src = path.join(audioDir, `${sceneKey(c.from)}.mp3`);
+    await cutClip(src, path.join(audioDir, `${clipHeadKey(c.from)}.mp3`), { to: split.headEnd });
+    await cutClip(src, path.join(audioDir, `${clipRestKey(c.from)}.mp3`), { from: split.restStart });
+    timings[clipHeadKey(c.from)] = { durationSec: split.headEnd, words: split.head, estimated: false };
+    timings[clipRestKey(c.from)] = { durationSec: t.durationSec - split.restStart, words: split.rest, estimated: false };
+    audio.set(c.from, { hook: clipHeadKey(c.from), first: clipRestKey(c.from) });
+  }
+  return { audio, toVoice };
 }
 
 const sceneCut = (s: ExplainerScene): CutSegment => ({ kind: "scene", scene: s, audio: spoken(s.narration) ? sceneKey(s.index) : null });
@@ -52,11 +114,13 @@ export function fullCut(parsed: ParsedExplainer, brand: Brand): CutSegment[] {
 }
 
 /** Snippet: its own hook card, the scenes, then the brand outro. */
-export function clipCut(parsed: ParsedExplainer, from: number, to: number, hook: string): CutSegment[] {
+export function clipCut(parsed: ParsedExplainer, from: number, to: number, hook: string, audio?: ClipAudio): CutSegment[] {
   const outro = parsed.scenes.find((s) => s.type === "outro");
   return [
-    { kind: "hook", text: hook, audio: clipHookKey(from) },
-    ...parsed.scenes.filter((s) => s.index >= from && s.index <= to && s.type !== "outro").map(sceneCut),
+    { kind: "hook", text: hook, audio: audio?.hook ?? clipHookKey(from) },
+    ...parsed.scenes
+      .filter((s) => s.index >= from && s.index <= to && s.type !== "outro")
+      .map((s) => (s.index === from && audio?.first ? { ...sceneCut(s), audio: audio.first } : sceneCut(s))),
     ...(outro ? [sceneCut(outro)] : []),
   ];
 }
@@ -129,6 +193,26 @@ export async function runExplainer(ctx: {
   );
   lap(`narration: ${narration.synthesized} new, ${narration.reused} from cache (${narration.provider}, ${narration.chars} characters)`);
 
+  // Snippet hooks: cut from the scene's own narration where possible, voiced otherwise.
+  let clipAudio = new Map<number, ClipAudio>();
+  if (brand.snippets) {
+    const prepared = await prepareClipAudio(parsed, timings, audioDir);
+    clipAudio = prepared.audio;
+    if (prepared.toVoice.length) {
+      const extra = await narrate({
+        lines: prepared.toVoice,
+        voice: brand.voice,
+        pronunciations: brand.pronunciations,
+        providers: defaultProviders(),
+        cache: store,
+        dir: audioDir,
+        onLog: (m) => console.log(`  ${m}`),
+      });
+      warnings.push(...extra.warnings);
+      for (const [k, c] of Object.entries(extra.clips)) timings[k] = { durationSec: c.durationSec, words: c.words, estimated: c.estimated };
+    }
+  }
+
   await status.stage("render", "Drawing and encoding the video");
   // Rough share of the render stage per output, for an even progress bar.
   const plannedClips = brand.snippets ? explainerClips(parsed.scenes, (s) => s.estimateSec, 5).clips.length : 0;
@@ -179,7 +263,7 @@ export async function runExplainer(ctx: {
   if (brand.snippets) {
     const sec = (s: ExplainerScene) => full.sceneTimes.find((t: SceneTime) => t.index === s.index)?.sec ?? s.estimateSec;
     const outroSec = parsed.scenes.filter((s) => s.type === "outro").reduce((n, s) => n + sec(s), 0);
-    const clipHookSec = (from: number) => timings[clipHookKey(from)]?.durationSec ?? 2;
+    const clipHookSec = (from: number) => timings[clipAudio.get(from)?.hook ?? clipHookKey(from)]?.durationSec ?? 2;
     const { clips, warnings: clipWarnings } = explainerClips(parsed.scenes, sec, HOOK_LEAD_SEC + 2.2 + HOOK_TAIL_SEC + outroSec);
     warnings.push(...clipWarnings);
     for (const clip of clips) {
@@ -189,7 +273,7 @@ export async function runExplainer(ctx: {
       const w = weights.clips / Math.max(1, clips.length);
       const r = await renderExplainer({
         jobDir: work,
-        segments: clipCut(parsed, clip.from, clip.to, clip.hook),
+        segments: clipCut(parsed, clip.from, clip.to, clip.hook, clipAudio.get(clip.from)),
         pillar: parsed.pillar,
         brand,
         timings,

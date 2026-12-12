@@ -1,5 +1,46 @@
 import { firstSentence } from "./parse.ts";
 import type { ExplainerScene } from "./types.ts";
+import { norm, writtenWords, type WordTime } from "./words.ts";
+
+/** Where a scene's own narration is cut so its first sentence can play under the snippet's hook card. */
+export interface HookSplit {
+  /** Seconds into the scene clip where the first sentence's audio ends. */
+  headEnd: number;
+  /** Seconds into the scene clip where the rest starts. The pause between is dropped:
+   * the hook card's tail and the scene's lead-in already give one. */
+  restStart: number;
+  /** Words of the first sentence (times from the clip start). */
+  head: WordTime[];
+  /** The remaining words, with times from restStart. */
+  rest: WordTime[];
+}
+
+/** Margins kept around the words at a cut, as when clips are trimmed. */
+const CUT_BEFORE = 0.06;
+const CUT_AFTER = 0.15;
+
+/**
+ * A snippet without its own clipHook opens on the scene's first sentence. Rather than voice
+ * that sentence twice (hook card, then scene), the scene clip is cut after it: the hook card
+ * plays the first part and the scene continues from the cut. Null when the clip can't be cut
+ * cleanly (one sentence only, or the word count doesn't line up); the caller then voices the
+ * hook on its own.
+ */
+export function splitAfterHook(words: WordTime[], hook: string): HookSplit | null {
+  const hookWords = writtenWords(hook).filter((w) => norm(w) !== "");
+  const n = hookWords.length;
+  if (n === 0 || words.length <= n) return null;
+  if (norm(words[n - 1].text) !== norm(hookWords[n - 1])) return null;
+  const mid = (words[n - 1].end + words[n].start) / 2;
+  const headEnd = Math.min(mid, words[n - 1].end + CUT_AFTER);
+  const restStart = Math.max(mid, words[n].start - CUT_BEFORE);
+  return {
+    headEnd,
+    restStart,
+    head: words.slice(0, n),
+    rest: words.slice(n).map((w) => ({ ...w, start: w.start - restStart, end: w.end - restStart })),
+  };
+}
 
 /** Short-video sweet spot: long enough to say something, short enough to finish. */
 export const CLIP_MIN_SEC = 15;

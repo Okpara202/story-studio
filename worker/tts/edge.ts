@@ -2,7 +2,14 @@ import { stat } from "node:fs/promises";
 import { EdgeTTS } from "node-edge-tts";
 import { voiceById } from "../../src/shared/voices.ts";
 import { percent } from "../../src/shared/delivery.ts";
-import { errorMessage, type Availability, type SpeakOptions, type TtsProvider } from "./types.ts";
+import { errorMessage, type Availability, type Boundary, type SpeakOptions, type TtsProvider } from "./types.ts";
+
+/** One word boundary as node-edge-tts collects it (milliseconds). */
+interface RawCue {
+  part: string;
+  start: number;
+  end: number;
+}
 
 export interface EdgeOptions {
   attempts: number;
@@ -54,6 +61,21 @@ export class EdgeProvider implements TtsProvider {
   }
 
   async synthesize(text: string, voiceId: string, outBase: string, opts: SpeakOptions = {}): Promise<string> {
+    return (await this.run(text, voiceId, outBase, opts, false)).file;
+  }
+
+  async synthesizeWithWords(text: string, voiceId: string, outBase: string, opts: SpeakOptions = {}): Promise<{ file: string; words: Boundary[] }> {
+    const r = await this.run(text, voiceId, outBase, opts, true);
+    return { file: r.file, words: r.words ?? [] };
+  }
+
+  private async run(
+    text: string,
+    voiceId: string,
+    outBase: string,
+    opts: SpeakOptions,
+    withWords: boolean,
+  ): Promise<{ file: string; words: Boundary[] | null }> {
     if (!voiceById(voiceId)) throw new Error(`Unknown voice "${voiceId}"`);
     const outFile = `${outBase}.mp3`;
     let lastError = "";
@@ -66,16 +88,29 @@ export class EdgeProvider implements TtsProvider {
           voice: voiceId,
           lang: voiceId.slice(0, 5),
           outputFormat: "audio-24khz-48kbitrate-mono-mp3",
+          saveSubtitles: withWords,
           // Delivery cues: the free endpoint accepts prosody only (styles need Azure).
           rate: percent(opts.prosody?.rate ?? 0),
           pitch: percent(opts.prosody?.pitch ?? 0),
           volume: percent(opts.prosody?.volume ?? 0),
           timeout: this.opts.timeoutMs,
         });
+        // The library's own subtitle file re-cuts the words from the input text and can
+        // drift; keep the engine's word boundaries exactly as they arrived instead.
+        let raw = null as RawCue[] | null;
+        (tts as unknown as { _saveSubFile: (cues: RawCue[]) => void })._saveSubFile = (cues) => {
+          raw = cues;
+        };
         await tts.ttsPromise(text, outFile);
         // An empty file means the service accepted the request but returned no audio.
         if ((await stat(outFile)).size < 1000) throw new Error("Edge returned no audio");
-        return outFile;
+        const cues: RawCue[] = raw ?? [];
+        const words = withWords
+          ? cues
+              .filter((c) => typeof c.part === "string" && Number.isFinite(c.start))
+              .map((c) => ({ text: c.part, start: c.start / 1000, end: c.end / 1000 }))
+          : null;
+        return { file: outFile, words };
       } catch (err) {
         lastError = errorMessage(err);
         const limited = isRateLimit(lastError);

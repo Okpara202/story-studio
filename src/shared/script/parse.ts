@@ -338,6 +338,9 @@ function resolveLine(r: RawLine, warn: (line: number, message: string) => void):
   while (typeof spoken[spoken.length - 1] === "number") spoken.pop();
   const text = tidy(spoken.filter((p): p is string => typeof p === "string").join(" "));
   if (!text) return null;
+  if (!/[\p{L}\p{N}]/u.test(text)) {
+    warn(r.sourceLine, `"${text}" has no words to read aloud; it becomes a short silence. Use [pause 1s] for a pause.`);
+  }
 
   return {
     speakerId: r.speakerId,

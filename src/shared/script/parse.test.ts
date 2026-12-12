@@ -175,3 +175,10 @@ test("the guide's example script and AI prompt example parse cleanly", async () 
   assert.deepEqual(story.scenes[2].lines[0].cues, ["whispering", "scared"]);
   assert.ok(aiPrompt().includes(EXAMPLE_SCRIPT_V2));
 });
+
+test("a line with no words is kept as a silence, with a warning", () => {
+  const s = parseScript("# T\n[scene: a]\nNARRATOR: One.\nCLERK: ...");
+  assert.equal(s.scenes[0].lines.length, 2);
+  assert.ok(s.ok);
+  assert.ok(s.issues.some((i) => i.line === 4 && /no words to read aloud/.test(i.message)));
+});

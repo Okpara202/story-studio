@@ -1,8 +1,23 @@
 import { DEFAULT_NARRATOR_VOICE } from "./voices.ts";
+import type { Brand } from "./explainer/brand.ts";
+
+/**
+ * What a project makes. Chosen at creation and never changed: the two script
+ * formats are different. Projects saved before modes existed have no field and are stories.
+ */
+export type ProjectMode = "story" | "explainer";
+export const PROJECT_MODES: readonly ProjectMode[] = ["story", "explainer"];
+
+export function modeOf(job: { mode?: ProjectMode }): ProjectMode {
+  return job.mode === "explainer" ? "explainer" : "story";
+}
 
 /** Output framings. Each is rendered from the same source assets. */
-export type VideoFormat = "16x9" | "9x16";
-export const VIDEO_FORMATS: readonly VideoFormat[] = ["16x9", "9x16"];
+export type StoryFormat = "16x9" | "9x16";
+/** Explainers add a 1:1 version (cut from their 9:16). */
+export type VideoFormat = StoryFormat | "1x1";
+/** The framings the story renderer can make. */
+export const VIDEO_FORMATS: readonly StoryFormat[] = ["16x9", "9x16"];
 
 export interface CaptionStyle {
   enabled: boolean;
@@ -49,7 +64,9 @@ export interface Snippet {
 export interface JobFile {
   version: 1;
   jobId: string;
-  /** Copy of the script's `# Title`, kept so listings need no parsing. */
+  /** Absent on projects made before modes existed: those are stories. Read it with modeOf(). */
+  mode?: ProjectMode;
+  /** Copy of the script's title, kept so listings need no parsing. */
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -57,8 +74,10 @@ export interface JobFile {
   script: string;
   /** speakerId -> voiceId. Speakers missing here use style.narratorVoice. */
   voices: Record<string, string>;
-  /** Snapshot of the channel style, taken when generation starts. Absent on drafts. */
+  /** Snapshot of the channel style, taken when generation starts. Absent on drafts. Story mode. */
   style?: StyleSettings;
+  /** Snapshot of the explainer brand settings, taken when generation starts. Explainer mode. */
+  brand?: Brand;
   /** Keyed by 1-based scene number. */
   sceneOverrides?: Record<string, SceneOverride>;
   /** Teaser clips the owner picked; rendered as 9:16 videos. */

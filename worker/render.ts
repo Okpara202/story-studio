@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { parseScript } from "../src/shared/script/parse.ts";
-import { VIDEO_FORMATS, type JobFile, type VideoFormat } from "../src/shared/job.ts";
+import { VIDEO_FORMATS, type JobFile, type StoryFormat } from "../src/shared/job.ts";
 import { parseSceneRange, renderVideo, type SceneRange } from "./lib/render.ts";
 import { FfmpegError } from "./lib/ffmpeg.ts";
 import { statusWriter } from "./lib/status.ts";
@@ -32,7 +32,7 @@ async function main() {
     process.exit(values.help ? 0 : 1);
   }
   const jobDir = path.resolve(positionals[0]);
-  const format = values.format as VideoFormat;
+  const format = values.format as StoryFormat;
   if (!VIDEO_FORMATS.includes(format)) {
     throw new Error(`Unknown --format "${values.format}". Use one of: ${VIDEO_FORMATS.join(", ")}.`);
   }

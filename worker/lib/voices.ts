@@ -204,7 +204,7 @@ async function voiceWith(
           await speakLine(provider, line, path.join(staging, line.key), out);
         } catch (err) {
           if (synthesized > 0) await keepFinishedClips(audioDir, staging, old, provider.name, made, clips);
-          throw Object.assign(err instanceof Error ? err : new Error(String(err)), { synthesized });
+          throw Object.assign(new Error(`line ${describeLine(line)}: ${errorMessage(err)}`), { synthesized });
         }
         clips[line.key] = { hash, voiceId: line.voiceId, durationSec: await probeDuration(out) };
         made.push(line.key);
@@ -250,6 +250,28 @@ async function keepFinishedClips(
   await writeFile(path.join(audioDir, "manifest.json"), JSON.stringify(manifest, null, 2));
 }
 
+/** True when a voice engine has something to say: at least one letter or digit. */
+export function isSpeakable(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
+}
+
+/** Seconds of silence used in place of text with nothing to say. */
+export const UNSPEAKABLE_SEC = 0.4;
+
+export async function writeSilence(sec: number, file: string): Promise<void> {
+  await runFfmpeg([
+    "-f", "lavfi", "-t", String(sec), "-i", "anullsrc=r=24000:cl=mono",
+    "-c:a", "libmp3lame", "-b:a", "64k", "-ac", "1", "-ar", "24000",
+    "-y", file,
+  ]);
+}
+
+/** "s03-l02 ("Wait — what was…")": names a line in an error so the owner can find it. */
+export function describeLine(line: Pick<PlannedLine, "key" | "text">): string {
+  const text = line.text.replace(/\s+/g, " ").trim();
+  return `${line.key} ("${text.length > 60 ? `${text.slice(0, 57)}...` : text}")`;
+}
+
 /**
  * Voice one line into `out`: each spoken part separately (with the line's
  * delivery cues), joined by exact silences for inline [pause]s.
@@ -257,6 +279,12 @@ async function keepFinishedClips(
 async function speakLine(provider: TtsProvider, line: PlannedLine, base: string, out: string): Promise<void> {
   const prosody = prosodyFor(line.cues);
   const speak = async (text: string, file: string) => {
+    // Text with no letters or digits ("...", "—", an emoji) makes Edge return no audio and
+    // Piper write an empty WAV, so it becomes a short silence instead of failing the story.
+    if (!isSpeakable(text)) {
+      await writeSilence(UNSPEAKABLE_SEC, `${file}.mp3`);
+      return `${file}.mp3`;
+    }
     const raw = await provider.synthesize(text, line.voiceId, `${file}.raw`, { prosody });
     await finishClip(raw, `${file}.mp3`, provider.nativeProsody ? null : prosody);
     await rm(raw, { force: true });

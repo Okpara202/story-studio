@@ -8,6 +8,8 @@ import { parseScript } from "@/shared/script/parse";
 import { fastImageProviders } from "@/server/images";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { StoryEditor } from "./story-editor";
+import { ExplainerEditor } from "./explainer-editor";
+import { modeOf } from "@/shared/job";
 
 export default function StoryPage({ params }: PageProps<"/stories/[id]">) {
   return (
@@ -35,6 +37,7 @@ async function StoryLoader({ params }: { params: Promise<{ id: string }> }) {
       </div>
     );
   }
+  if (modeOf(story.job) === "explainer") return <ExplainerEditor job={story.job} status={story.storyStatus} />;
   const files = { store, prefix: keys.jobDir(id) };
   const [style, images, portraits] = await Promise.all([
     getStyle(store),

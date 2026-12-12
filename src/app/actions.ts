@@ -4,16 +4,21 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { getStore } from "@/server/storage";
 import {
+  clearVoiceCache,
   createStory,
   deleteStory,
   freeStorySpace,
   getStory,
   getStyle,
   keys,
+  LOGO_TYPES,
+  logoKey,
   markDownloaded,
+  MAX_LOGO_BYTES,
   MAX_MUSIC_BYTES,
   MUSIC_TYPES,
   musicKey,
+  saveBrand,
   saveStyle,
   storyMedia,
   updateStory,
@@ -40,6 +45,7 @@ import { recordImage } from "@/server/usage/ledger";
 import { storageByStory, type StorageBreakdown } from "@/server/usage/storage-breakdown";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/shared/images";
 import { parseScript } from "@/shared/script/parse";
+import { EXPLAINER_STARTER } from "@/shared/explainer/examples";
 import * as v from "@/server/validate";
 import { requireSession } from "@/server/session";
 import { startGeneration, type GenerationMode } from "@/server/generation";
@@ -71,9 +77,11 @@ async function loadLook(id: string, characterId: string) {
 
 const errorOf = (err: unknown) => ({ error: err instanceof Error ? err.message : "Something went wrong." });
 
-export async function createStoryAction(initialScript?: string) {
+export async function createStoryAction(initialScript?: string, mode: unknown = "story") {
   await requireSession();
-  const job = await createStory(getStore(), initialScript === undefined ? "" : v.script(initialScript));
+  const m = v.mode(mode);
+  const script = initialScript === undefined ? (m === "explainer" ? EXPLAINER_STARTER : "") : v.script(initialScript);
+  const job = await createStory(getStore(), script, new Date(), m);
   redirect(`/stories/${job.jobId}`);
 }
 
@@ -123,6 +131,43 @@ export async function createMusicUploadAction(
   }
   const key = musicKey(v.str(file.name, "File name", 200), file.type);
   return { key, url: await getStore().presignPut(key, file.type) };
+}
+
+export async function saveBrandAction(brand: unknown): Promise<Result<{ ok: true }>> {
+  await requireSession();
+  try {
+    await saveBrand(getStore(), v.brand(brand));
+    return { ok: true };
+  } catch (err) {
+    return errorOf(err);
+  }
+}
+
+export async function createLogoUploadAction(file: { type: string; size: number }): Promise<Result<{ key: string; url: string }>> {
+  await requireSession();
+  if (!LOGO_TYPES[file?.type]) return { error: "Choose a PNG, JPG or WebP image." };
+  if (typeof file.size !== "number" || file.size > MAX_LOGO_BYTES) {
+    return { error: `That image is too large. The limit is ${MAX_LOGO_BYTES / 1024 / 1024} MB.` };
+  }
+  const key = logoKey(file.type);
+  return { key, url: await getStore().presignPut(key, file.type) };
+}
+
+export async function brandFileUrlAction(key: string) {
+  await requireSession();
+  const k = v.str(key, "File", 200);
+  if (!k.startsWith("settings/brand/") && !k.startsWith("settings/music/")) throw new v.ValidationError("Invalid file");
+  return getStore().presignGet(k);
+}
+
+/** Delete every cached explainer narration clip. */
+export async function clearVoiceCacheAction(): Promise<Result<{ deleted: number }>> {
+  await requireSession();
+  try {
+    return { deleted: await clearVoiceCache(getStore()) };
+  } catch (err) {
+    return errorOf(err);
+  }
 }
 
 export async function musicPreviewUrlAction(key: string) {

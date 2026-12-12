@@ -15,6 +15,8 @@ export interface StorageBreakdown {
   stories: StoryStorage[];
   /** Channel files outside stories: music, settings, usage tally. */
   shared: { bytes: number; files: number };
+  /** Explainer narration clips shared by every video (cache/tts/). Safe to clear; they are re-voiced when needed. */
+  voiceCache: { bytes: number; clips: number };
   totalBytes: number;
 }
 
@@ -30,8 +32,14 @@ export async function storageByStory(store: ObjectStore): Promise<StorageBreakdo
   const objects = await store.listObjects("");
   const byStory = new Map<string, StoryStorage>();
   const shared = { bytes: 0, files: 0 };
+  const voiceCache = { bytes: 0, clips: 0 };
 
   for (const { key, size } of objects) {
+    if (key.startsWith(keys.voiceCachePrefix)) {
+      voiceCache.bytes += size;
+      if (key.endsWith(".mp3")) voiceCache.clips++;
+      continue;
+    }
     const m = /^jobs\/([^/]+)\/(.+)$/.exec(key);
     if (!m) {
       shared.bytes += size;
@@ -64,5 +72,5 @@ export async function storageByStory(store: ObjectStore): Promise<StorageBreakdo
   );
 
   const stories = [...byStory.values()].sort((a, b) => b.bytes - a.bytes);
-  return { stories, shared, totalBytes: objects.reduce((sum, o) => sum + o.size, 0) };
+  return { stories, shared, voiceCache, totalBytes: objects.reduce((sum, o) => sum + o.size, 0) };
 }

@@ -5,6 +5,8 @@ import { getStory, NotFoundError } from "@/server/jobs";
 import { generationView } from "@/server/generation";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { SnippetsScreen } from "./snippets-screen";
+import { redirect } from "next/navigation";
+import { modeOf } from "@/shared/job";
 
 export default function SnippetsPage({ params }: PageProps<"/stories/[id]/snippets">) {
   return (
@@ -31,5 +33,7 @@ async function SnippetsLoader({ params }: { params: Promise<{ id: string }> }) {
       </div>
     );
   }
+  // Explainer snippets come from clip=true in the script and show in the editor.
+  if (modeOf(story.job) === "explainer") redirect(`/stories/${id}`);
   return <SnippetsScreen job={story.job} status={story.storyStatus} initialView={await generationView(store, id)} />;
 }

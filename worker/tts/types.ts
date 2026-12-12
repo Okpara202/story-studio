@@ -23,6 +23,15 @@ export interface TtsProvider {
   prepare?(voiceIds: string[]): Promise<void>;
   /** Speak `text` with `voiceId` into `${outBase}.<ext>` (extension chosen by the provider). Returns the file path. */
   synthesize(text: string, voiceId: string, outBase: string, opts?: SpeakOptions): Promise<string>;
+  /** Like synthesize, plus when each word is spoken (seconds from the start of the file). Engines that can't omit it. */
+  synthesizeWithWords?(text: string, voiceId: string, outBase: string, opts?: SpeakOptions): Promise<{ file: string; words: Boundary[] }>;
+}
+
+/** A spoken word and when it is heard, in seconds from the start of the audio file. */
+export interface Boundary {
+  text: string;
+  start: number;
+  end: number;
 }
 
 export function errorMessage(err: unknown): string {

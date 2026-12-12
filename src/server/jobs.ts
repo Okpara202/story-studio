@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { parseScript } from "../shared/script/parse.ts";
-import { estimateStorySec } from "../shared/timing.ts";
-import { DEFAULT_STYLE, type JobFile, type Snippet, type StyleSettings } from "../shared/job.ts";
+import { jobInfo, scriptInfo } from "../shared/project.ts";
+import { DEFAULT_STYLE, modeOf, type JobFile, type ProjectMode, type Snippet, type StyleSettings } from "../shared/job.ts";
+import type { Pillar } from "../shared/explainer/types.ts";
+import { mergeBrand, type Brand } from "../shared/explainer/brand.ts";
 import { storyStatusOf, type JobStatus, type StoryStatus } from "../shared/status.ts";
 import type { ObjectStore } from "./storage/types.ts";
 
@@ -13,6 +14,11 @@ export const keys = {
   status: (id: string) => `jobs/${id}/status.json`,
   style: "settings/style.json",
   musicPrefix: "settings/music/",
+  /** Tech in 60s brand settings. */
+  brand: "settings/explainer.json",
+  brandPrefix: "settings/brand/",
+  /** Explainer narration clips, shared by every explainer. */
+  voiceCachePrefix: "cache/tts/",
 };
 
 const ID_RE = /^[a-z0-9-]{6,40}$/;
@@ -45,6 +51,9 @@ const putJson = (store: ObjectStore, key: string, value: unknown) =>
 
 export interface StorySummary {
   id: string;
+  mode: ProjectMode;
+  /** Explainer only. */
+  pillar: Pillar | null;
   title: string;
   status: StoryStatus;
   updatedAt: string;
@@ -55,17 +64,18 @@ export interface StorySummary {
 }
 
 export function summarize(job: JobFile, status: JobStatus | null): StorySummary {
-  const parsed = parseScript(job.script);
-  const lines = parsed.scenes.flatMap((s) => s.lines);
+  const info = jobInfo(job);
   return {
     id: job.jobId,
+    mode: info.mode,
+    pillar: info.pillar,
     title: job.title,
     status: storyStatusOf(job, status),
     updatedAt: job.updatedAt,
-    sceneCount: parsed.scenes.length,
-    lineCount: lines.length,
-    estimateSec: estimateStorySec(parsed.scenes),
-    firstLine: lines[0]?.text ?? null,
+    sceneCount: info.sceneCount,
+    lineCount: info.lineCount,
+    estimateSec: info.estimateSec,
+    firstLine: info.firstLine,
   };
 }
 
@@ -102,12 +112,19 @@ export async function getStory(store: ObjectStore, id: string): Promise<StoryDet
   return { job, status, storyStatus: storyStatusOf(job, status) };
 }
 
-export async function createStory(store: ObjectStore, script = "", now = new Date()): Promise<JobFile> {
+export async function createStory(
+  store: ObjectStore,
+  script = "",
+  now = new Date(),
+  mode: ProjectMode = "story",
+): Promise<JobFile> {
   const id = newJobId(now);
   const job: JobFile = {
     version: 1,
     jobId: id,
-    title: parseScript(script).title,
+    // Stories keep the old shape (no field), so older code reading them is unaffected.
+    ...(mode === "explainer" ? { mode } : {}),
+    title: scriptInfo(mode, script).title,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     script,
@@ -123,6 +140,8 @@ export interface StoryPatch {
   snippets?: Snippet[];
   /** Channel style snapshot taken when generation starts, so later style edits don't change this video. */
   style?: StyleSettings;
+  /** Explainer brand snapshot, taken the same way. */
+  brand?: Brand;
   /** Null clears it (a new run makes the story "ready" again). */
   downloadedAt?: string | null;
 }
@@ -146,7 +165,7 @@ export async function updateStory(store: ObjectStore, id: string, patch: StoryPa
   // Picking snippets doesn't change the videos, so it isn't an edit (the review page compares edit times).
   const onlySnippets = Object.keys(defined).every((k) => k === "snippets");
   const next: JobFile = { ...job, ...defined, updatedAt: onlySnippets ? job.updatedAt : new Date().toISOString() };
-  if (patch.script !== undefined) next.title = parseScript(patch.script).title;
+  if (patch.script !== undefined) next.title = scriptInfo(modeOf(job), patch.script).title;
   if (patch.downloadedAt === null) delete next.downloadedAt;
   await putJson(store, keys.job(id), next);
   return next;
@@ -256,6 +275,28 @@ export async function getStyle(store: ObjectStore): Promise<StyleSettings> {
 
 export async function saveStyle(store: ObjectStore, style: StyleSettings): Promise<void> {
   await putJson(store, keys.style, style);
+}
+
+/** Tech in 60s brand: saved settings over the defaults. */
+export async function getBrand(store: ObjectStore): Promise<Brand> {
+  return mergeBrand(await getJson<Partial<Brand>>(store, keys.brand));
+}
+
+export async function saveBrand(store: ObjectStore, brand: Brand): Promise<void> {
+  await putJson(store, keys.brand, brand);
+}
+
+export const LOGO_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+
+/** One logo at a time; a new upload with another type replaces the old file name. */
+export function logoKey(contentType: string): string {
+  return `${keys.brandPrefix}logo.${LOGO_TYPES[contentType] ?? "png"}`;
+}
+
+/** Delete every cached narration clip. Returns how many files were deleted. */
+export async function clearVoiceCache(store: ObjectStore): Promise<number> {
+  return store.deletePrefix(keys.voiceCachePrefix);
 }
 
 export const MUSIC_TYPES: Record<string, string> = {

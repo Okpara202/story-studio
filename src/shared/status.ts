@@ -31,6 +31,8 @@ export interface SceneStatus {
 export interface JobStatus {
   state: JobState;
   stage: JobStage | null;
+  /** The stages this run goes through, in order. Absent = all three (story runs). */
+  stages?: JobStage[];
   /** 0..1 within the current stage. */
   progress: number;
   message?: string;
@@ -50,17 +52,19 @@ export interface JobStatus {
 
 /** Rough share of a run's time per stage, so the overall percentage moves at an even pace. */
 const STAGE_WEIGHTS: Record<JobStage, number> = { voices: 0.35, images: 0.2, render: 0.45 };
-const STAGE_ORDER: JobStage[] = ["voices", "images", "render"];
+export const STAGE_ORDER: JobStage[] = ["voices", "images", "render"];
 
 /** Whole-run progress, 0..100: finished stages count in full, the current one by its own progress. */
-export function overallPercent(status: Pick<JobStatus, "state" | "stage" | "progress">): number {
+export function overallPercent(status: Pick<JobStatus, "state" | "stage" | "progress" | "stages">): number {
   if (status.state === "done") return 100;
   if (!status.stage) return 0;
-  const i = STAGE_ORDER.indexOf(status.stage);
-  const before = STAGE_ORDER.slice(0, i).reduce((n, s) => n + STAGE_WEIGHTS[s], 0);
+  const order = status.stages?.length ? status.stages : STAGE_ORDER;
+  const total = order.reduce((n, s) => n + STAGE_WEIGHTS[s], 0);
+  const i = order.indexOf(status.stage);
+  const before = order.slice(0, Math.max(0, i)).reduce((n, s) => n + STAGE_WEIGHTS[s], 0);
   const within = Math.min(1, Math.max(0, status.progress)) * STAGE_WEIGHTS[status.stage];
   // Never show 100% before the run has really finished.
-  return Math.min(99, Math.floor((before + within) * 100));
+  return Math.min(99, Math.floor(((before + within) / total) * 100));
 }
 
 export type StoryStatus = "draft" | "generating" | "ready" | "failed" | "downloaded";

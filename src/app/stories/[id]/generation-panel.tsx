@@ -25,7 +25,8 @@ interface Props {
 export function GenerationPanel({ view, onRetry, retrying, onJumpToScene, reviewHref }: Props) {
   const s = view.status;
   if (!s) return null;
-  const stageIndex = s.stage ? STAGES.findIndex((x) => x.id === s.stage) : -1;
+  const stages = s.stages?.length ? STAGES.filter((x) => s.stages!.includes(x.id)) : STAGES;
+  const stageIndex = s.stage ? stages.findIndex((x) => x.id === s.stage) : -1;
 
   if (s.state === "done") {
     return (
@@ -124,8 +125,8 @@ export function GenerationPanel({ view, onRetry, retrying, onJumpToScene, review
           {percent}%
         </span>
       </div>
-      <ol className="mt-4 grid grid-cols-3 gap-2">
-        {STAGES.map((st, i) => {
+      <ol className={`mt-4 grid gap-2 ${stages.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+        {stages.map((st, i) => {
           const done = stageIndex > i;
           const current = stageIndex === i;
           return (

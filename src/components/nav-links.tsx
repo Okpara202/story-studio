@@ -9,7 +9,7 @@ export const NAV = [
   { href: "/usage", label: "Usage", icon: "M4 19h16M7 15V9m5 6V5m5 10v-3" },
   {
     href: "/settings",
-    label: "Style",
+    label: "Settings",
     icon: "M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
   },
 ];

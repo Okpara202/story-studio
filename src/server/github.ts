@@ -21,7 +21,9 @@ export function githubConfig(env: Record<string, string | undefined> = process.e
     throw new GitHubConfigError("Cloud rendering is not set up: add GITHUB_TOKEN and GITHUB_REPO (see setup notes).");
   }
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new GitHubConfigError(`GITHUB_REPO must look like owner/name, got "${repo}"`);
-  return { token, repo, ref: env.GITHUB_REF_NAME || "main" };
+  // Run the worker from the branch this app was deployed from (Vercel sets VERCEL_GIT_COMMIT_REF),
+  // so a Preview of a feature branch renders with that branch's worker, not main's.
+  return { token, repo, ref: env.GITHUB_REF_NAME || env.VERCEL_GIT_COMMIT_REF || "main" };
 }
 
 async function gh(cfg: GitHubConfig, path: string, init: RequestInit = {}): Promise<Response> {

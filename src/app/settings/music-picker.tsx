@@ -10,11 +10,13 @@ interface Props {
   file: string | null;
   initialUrl: string | null;
   onChange: (file: string | null) => void;
+  /** Unique per page when there are two pickers. */
+  inputId?: string;
 }
 
 type Upload = { state: "idle" } | { state: "uploading"; progress: number } | { state: "error"; message: string };
 
-export function MusicPicker({ file, initialUrl, onChange }: Props) {
+export function MusicPicker({ file, initialUrl, onChange, inputId = "music-file" }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [upload, setUpload] = useState<Upload>({ state: "idle" });
   const [previewUrl, setPreviewUrl] = useState(initialUrl);
@@ -63,12 +65,12 @@ export function MusicPicker({ file, initialUrl, onChange }: Props) {
           type="file"
           accept="audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/x-m4a,.mp3,.wav,.ogg,.m4a"
           className="sr-only"
-          id="music-file"
+          id={inputId}
           onChange={(e) => choose(e.target.files?.[0])}
           disabled={upload.state === "uploading"}
         />
         <label
-          htmlFor="music-file"
+          htmlFor={inputId}
           className="inline-flex h-9 cursor-pointer items-center rounded-control border border-line bg-raised px-3 text-sm hover:border-muted"
         >
           {file ? "Replace track" : "Upload a track"}

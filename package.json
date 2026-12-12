@@ -15,6 +15,7 @@
     "test": "node --test \"src/**/*.test.ts\" \"worker/**/*.test.ts\"",
     "sample-job": "node worker/dev/make-sample-job.ts",
     "render": "node worker/render.ts",
+    "explainer": "node worker/explainer/dev.ts",
     "voices": "node worker/voices.ts",
     "voice-samples": "node worker/dev/make-voice-samples.ts",
     "check:storage": "node --env-file-if-exists=.env.local worker/dev/check-storage.ts",
@@ -25,11 +26,15 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1152.0",
     "@aws-sdk/s3-request-presigner": "^3.1152.0",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "next": "16.5.1",
     "node-edge-tts": "^1.2.11",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "sharp": "^0.35.5"
+    "satori": "^0.64.3",
+    "sharp": "^0.35.5",
+    "shiki": "^4.6.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",

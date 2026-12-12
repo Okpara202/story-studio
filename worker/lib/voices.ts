@@ -258,7 +258,7 @@ export function isSpeakable(text: string): boolean {
 /** Seconds of silence used in place of text with nothing to say. */
 export const UNSPEAKABLE_SEC = 0.4;
 
-async function writeSilence(sec: number, file: string): Promise<void> {
+export async function writeSilence(sec: number, file: string): Promise<void> {
   await runFfmpeg([
     "-f", "lavfi", "-t", String(sec), "-i", "anullsrc=r=24000:cl=mono",
     "-c:a", "libmp3lame", "-b:a", "64k", "-ac", "1", "-ar", "24000",

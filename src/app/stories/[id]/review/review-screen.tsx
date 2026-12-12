@@ -34,7 +34,7 @@ interface Props {
   suggested: PublishText;
 }
 
-const FORMAT_LABEL: Record<VideoFormat, string> = { "16x9": "16:9 · YouTube", "9x16": "9:16 · Shorts, Reels, TikTok" };
+const FORMAT_LABEL: Record<VideoFormat, string> = { "16x9": "16:9 · YouTube", "9x16": "9:16 · Shorts, Reels, TikTok", "1x1": "1:1 · X, Facebook" };
 const noSave = async () => {};
 
 export function ReviewScreen({ job, status, initialView, images: initialImages, artStyle, canGenerateImages, suggested }: Props) {

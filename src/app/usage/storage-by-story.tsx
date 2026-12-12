@@ -6,9 +6,9 @@ import { formatAmount } from "@/shared/usage";
 import type { StorageBreakdown, StoryStorage } from "@/server/usage/storage-breakdown";
 import { Button, Card } from "@/components/ui";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { deleteStoryFromListAction, freeStorySpaceAction, storageBreakdownAction } from "../actions";
+import { clearVoiceCacheAction, deleteStoryFromListAction, freeStorySpaceAction, storageBreakdownAction } from "../actions";
 
-type Pending = { kind: "free" | "delete"; story: StoryStorage } | null;
+type Pending = { kind: "free" | "delete"; story: StoryStorage } | { kind: "cache" } | null;
 
 const size = (n: number) => formatAmount(n, "bytes");
 
@@ -37,9 +37,11 @@ export function StorageByStory({ onChanged }: { onChanged: () => void }) {
     if (!pending) return;
     setBusy(true);
     const res =
-      pending.kind === "free"
-        ? await freeStorySpaceAction(pending.story.id)
-        : await deleteStoryFromListAction(pending.story.id);
+      pending.kind === "cache"
+        ? await clearVoiceCacheAction()
+        : pending.kind === "free"
+          ? await freeStorySpaceAction(pending.story.id)
+          : await deleteStoryFromListAction(pending.story.id);
     setBusy(false);
     if ("error" in res) {
       setError(res.error);
@@ -103,6 +105,22 @@ export function StorageByStory({ onChanged }: { onChanged: () => void }) {
               </div>
             </div>
           ))}
+          {data.voiceCache.clips > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm">
+              <div className="min-w-0 flex-1 basis-56">
+                <p>Voice cache</p>
+                <p className="mt-0.5 font-mono text-xs text-muted">
+                  {data.voiceCache.clips} narration clip{data.voiceCache.clips === 1 ? "" : "s"} reused across Tech in 60s videos
+                </p>
+              </div>
+              <span className="w-20 text-right font-mono">{size(data.voiceCache.bytes)}</span>
+              <div className="flex w-[11.5rem] justify-end">
+                <Button className="h-8 px-3 text-xs" onClick={() => setPending({ kind: "cache" })}>
+                  Clear voice cache
+                </Button>
+              </div>
+            </div>
+          )}
           {data.shared.files > 0 && (
             <div className="flex items-center gap-4 p-4 text-sm text-muted">
               <span className="flex-1">Channel files (music, settings, usage log)</span>
@@ -122,12 +140,26 @@ export function StorageByStory({ onChanged }: { onChanged: () => void }) {
         open={pending !== null}
         busy={busy}
         danger={pending?.kind === "delete"}
-        title={pending?.kind === "delete" ? "Delete this story?" : "Free up space?"}
-        confirmLabel={pending?.kind === "delete" ? "Delete story" : `Free ${pending ? size(media(pending.story)) : ""}`}
+        title={pending?.kind === "delete" ? "Delete this story?" : pending?.kind === "cache" ? "Clear the voice cache?" : "Free up space?"}
+        confirmLabel={
+          pending?.kind === "delete"
+            ? "Delete story"
+            : pending?.kind === "cache"
+              ? `Clear ${data ? size(data.voiceCache.bytes) : ""}`
+              : `Free ${pending ? size(media(pending.story)) : ""}`
+        }
         onCancel={() => setPending(null)}
         onConfirm={() => void confirm()}
       >
-        {pending?.kind === "delete" ? (
+        {pending?.kind === "cache" ? (
+          <>
+            <p>
+              Every saved narration clip ({data?.voiceCache.clips ?? 0}) will be deleted from storage. Finished videos are not
+              affected.
+            </p>
+            <p>The next render voices its lines again, which uses the voice service&apos;s free allowance and takes longer.</p>
+          </>
+        ) : pending?.kind === "delete" ? (
           <>
             <p>
               <span className="text-ink">&ldquo;{pending.story.title || "Untitled story"}&rdquo;</span> and all its files (

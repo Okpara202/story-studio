@@ -14,7 +14,7 @@ import { createStore } from "../src/server/storage/index.ts";
 import { assertJobId, getStyle, keys } from "../src/server/jobs.ts";
 import { ensureSceneImages } from "../src/server/scene-images.ts";
 import { imageProviders } from "../src/server/images/index.ts";
-import { SNIPPETS_DIR, VIDEO_FORMATS, outputName, type JobFile, type Snippet, type VideoFormat } from "../src/shared/job.ts";
+import { SNIPPETS_DIR, VIDEO_FORMATS, modeOf, outputName, type JobFile, type Snippet, type StoryFormat } from "../src/shared/job.ts";
 import { parseScript } from "../src/shared/script/parse.ts";
 import { sameSnippet, snippetError } from "../src/shared/snippets.ts";
 import type { JobStage, JobStatus, OutputInfo, SceneStatus } from "../src/shared/status.ts";
@@ -24,6 +24,7 @@ import { renderVideo } from "./lib/render.ts";
 import { defaultProviders } from "./tts/index.ts";
 import { downloadPrefix, mirrorDir } from "./lib/sync.ts";
 import { FfmpegError } from "./lib/ffmpeg.ts";
+import { runExplainer } from "./explainer/cloud.ts";
 
 /** Publishes status.json to storage; progress updates at most every few seconds (each one is an upload). */
 function cloudStatus(store: ObjectStore, jobId: string) {
@@ -72,7 +73,7 @@ async function main() {
   });
   const jobId = positionals[0] ?? "";
   assertJobId(jobId);
-  const formats = values.formats.split(",").map((f) => f.trim()) as VideoFormat[];
+  const formats = values.formats.split(",").map((f) => f.trim()) as StoryFormat[];
   if (!formats.length || formats.some((f) => !VIDEO_FORMATS.includes(f))) throw new Error(`Invalid --formats ${values.formats}`);
   const mode = values.mode;
   if (mode !== "full" && mode !== "snippets") throw new Error(`Invalid --mode ${mode}. Use full or snippets.`);
@@ -99,6 +100,11 @@ async function main() {
     const jobText = await store.getText(keys.job(jobId));
     if (!jobText) throw new Error(`Story ${jobId} not found in storage`);
     const job = JSON.parse(jobText) as JobFile;
+    if (modeOf(job) === "explainer") {
+      await runExplainer({ store, jobId, job, work, mode, status, lap });
+      lap("done");
+      return;
+    }
     const style = job.style ?? (await getStyle(store));
     const localJob: JobFile = { ...job, style: { ...style, music: { ...style.music } } };
     if (style.music.file?.startsWith("settings/music/")) {
@@ -153,7 +159,7 @@ async function main() {
     });
     const fullFormats = mode === "snippets" ? [] : formats;
     if (mode === "snippets" && !snippets.length) throw new Error("No snippets to render. Add one on the Snippets page.");
-    const jobs: { format: VideoFormat; snippet?: Snippet }[] = [
+    const jobs: { format: StoryFormat; snippet?: Snippet }[] = [
       ...fullFormats.map((format) => ({ format })),
       ...snippets.map((snippet) => ({ format: "9x16" as const, snippet })),
     ];

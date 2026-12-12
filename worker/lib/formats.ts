@@ -1,4 +1,4 @@
-import type { VideoFormat } from "../../src/shared/job.ts";
+import type { StoryFormat } from "../../src/shared/job.ts";
 
 export interface FormatSpec {
   width: number;
@@ -13,7 +13,7 @@ export interface FormatSpec {
   };
 }
 
-export const FORMATS: Record<VideoFormat, FormatSpec> = {
+export const FORMATS: Record<StoryFormat, FormatSpec> = {
   "16x9": {
     width: 1280,
     height: 720,

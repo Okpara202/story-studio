@@ -9,6 +9,8 @@ import { parseScript } from "@/shared/script/parse";
 import { suggestPublishText } from "@/shared/publish";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { ReviewScreen } from "./review-screen";
+import { redirect } from "next/navigation";
+import { modeOf } from "@/shared/job";
 
 export default function ReviewPage({ params }: PageProps<"/stories/[id]/review">) {
   return (
@@ -36,6 +38,8 @@ async function ReviewLoader({ params }: { params: Promise<{ id: string }> }) {
       </div>
     );
   }
+  // Explainers show their videos and snippets in their editor.
+  if (modeOf(story.job) === "explainer") redirect(`/stories/${id}`);
   const [style, images, view] = await Promise.all([
     getStyle(store),
     sceneImageViews({ store, prefix: keys.jobDir(id) }),

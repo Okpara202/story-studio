@@ -11,7 +11,7 @@ import {
   sceneImageBase,
   DEFAULT_STYLE,
   type JobFile,
-  type VideoFormat,
+  type StoryFormat,
 } from "../../src/shared/job.ts";
 import type { SceneTime } from "../../src/shared/status.ts";
 import { FORMATS } from "./formats.ts";
@@ -27,7 +27,7 @@ export interface SceneRange {
 
 export interface RenderOptions {
   jobDir: string;
-  format: VideoFormat;
+  format: StoryFormat;
   /** 1-based inclusive scene range; whole story when omitted. */
   scenes?: SceneRange;
   /** Output path relative to jobDir; defaults to the standard layout. */

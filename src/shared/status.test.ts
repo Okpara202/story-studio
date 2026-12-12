@@ -10,4 +10,8 @@ test("overall percent weights the stages and only reaches 100 when done", () => 
   assert.equal(overallPercent({ state: "running", stage: "render", progress: 1 }), 99);
   assert.equal(overallPercent({ state: "done", stage: "render", progress: 1 }), 100);
   assert.equal(overallPercent({ state: "running", stage: "voices", progress: 7 }), 35);
+  // Explainer runs have no image stage: voices then render fill the whole bar.
+  const stages = ["voices", "render"] as const;
+  assert.equal(overallPercent({ state: "running", stage: "voices", progress: 1, stages: [...stages] }), 43);
+  assert.equal(overallPercent({ state: "running", stage: "render", progress: 1, stages: [...stages] }), 99);
 });
